@@ -117,7 +117,7 @@
 <text x="28" y="1426.04" font-size="14" fill="#202c3a" font-weight="600">Rank and write hits</text>
 <text x="28" y="1446.32" font-size="12" fill="#56657a">Rank stored or final scores; cap at 4,000/query and stop at a new hit</text>
 <text x="28" y="1461.32" font-size="12" fill="#56657a">with E &gt;10; write TSV.</text>
-<text x="28" y="1475.96" font-size="11" fill="#56657a">Drops: ranks &gt;4,000; new hits with e &gt;10</text>
+<text x="28" y="1475.96" font-size="11" fill="#56657a">Drops: ranks &gt;4,000; new hits with E &gt;10</text>
 </g>
 <g data-input="queries">
 <rect x="16" y="64" width="218" height="48" fill="#edf2f3" rx="6"/>
