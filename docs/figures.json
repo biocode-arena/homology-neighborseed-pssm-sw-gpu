@@ -1,0 +1,27 @@
+{
+  "flow_has_accent_key": true,
+  "flow_stage_count": 13,
+  "flow_stage_titles": [
+    "Read and encode proteins",
+    "Mask low-complexity seeds",
+    "Estimate composition offsets",
+    "Set initial alignment scores",
+    "Index neighbourhood words",
+    "Extend seeds without gaps",
+    "Retain ranked candidates",
+    "Align full matrices",
+    "Align within bands",
+    "Correct and retain hit scores",
+    "Prepare the next search round",
+    "Rebuild query profiles",
+    "Rank and write hits"
+  ],
+  "tool": "NeighborSeed-PSSM-SW-GPU",
+  "category": "homology",
+  "ontology_task": "homology",
+  "feed_date": "2026-11-11",
+  "ontology_row_count": 28,
+  "tool_method_count": 12,
+  "ontology_outside_count": 2,
+  "ontology_alt": "NeighborSeed-PSSM-SW-GPU ranks 2 of 26 in homology (Combined 28.0, SOTA baseline 21.9). It uses 12 ontology methods; 2 are outside the reference library (2 published in field)."
+}

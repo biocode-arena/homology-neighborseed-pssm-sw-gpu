@@ -1,0 +1,903 @@
+{
+  "schema_version": "toolrepo-flow/1",
+  "tool": "NeighborSeed-PSSM-SW-GPU",
+  "category": "homology",
+  "source": {
+    "files": [
+      "build.sh",
+      "run.sh",
+      "search.cu"
+    ]
+  },
+  "author": {
+    "model": "gpt-6-astra",
+    "date": "2026-11-11"
+  },
+  "inputs": [
+    {
+      "id": "queries",
+      "label": "Query proteins",
+      "format": "FASTA",
+      "read": true
+    },
+    {
+      "id": "database",
+      "label": "Targets",
+      "format": "FASTA",
+      "read": true
+    }
+  ],
+  "outputs": [
+    {
+      "id": "hits",
+      "label": "Ranked hits",
+      "format": "TSV: query, target, E-value, bit score"
+    }
+  ],
+  "stages": [
+    {
+      "id": "encode",
+      "title": "Read and encode proteins",
+      "detail": "Encode 20 amino acids plus unknowns; Q and D are total query and database residues.",
+      "methods": [
+        "sequence_representation/alphabet/full_amino_acid_alphabet"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [
+        "queries",
+        "database"
+      ],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            63,
+            63
+          ],
+          "snippet": "for (int c = 'A'; c <= 'Z'; c++) { ENC[c] = 20; ENC[c + 32] = 20; }"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            64,
+            64
+          ],
+          "snippet": "for (int i = 0; i < 20; i++) { ENC[(int)AA[i]] = i; ENC[(int)AA[i] + 32] = i; }"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            858,
+            858
+          ],
+          "snippet": "parseFasta(argv[1], Q, threads);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            859,
+            859
+          ],
+          "snippet": "parseFasta(argv[2], D, threads);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            868,
+            868
+          ],
+          "snippet": "double cells = (double)Q.nres * (double)D.nres;"
+        },
+        {
+          "file": "run.sh",
+          "lines": [
+            8,
+            8
+          ],
+          "snippet": "exec \"$DIR/bin/nsearch\" \"$1\" \"$2\" \"$3\" \"$THREADS\""
+        }
+      ]
+    },
+    {
+      "id": "mask",
+      "title": "Mask low-complexity seeds",
+      "detail": "Exclude unknowns and 12-residue query windows with entropy <2.2 bits from seeding, not alignment.",
+      "methods": [
+        "sequence_representation/low_complexity_masking/window_complexity_masking"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            186,
+            186
+          ],
+          "snippet": "const int W = 12; const double TH = envd(\"SRCH_SEG\", 2.2);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            188,
+            188
+          ],
+          "snippet": "for (int i = 0; i < L; i++) if (s[i] >= 20) m[i] = 1;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            200,
+            200
+          ],
+          "snippet": "if (H < TH) for (int j = i - W + 1; j <= i; j++) m[j] = 1;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            225,
+            225
+          ],
+          "snippet": "maskLowComplexity(s, L, S.mask.data() + g0);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            271,
+            271
+          ],
+          "snippet": "for (int x = 0; x < k; x++) if (S.mask[g + x]) return false;"
+        }
+      ]
+    },
+    {
+      "id": "bias",
+      "title": "Estimate composition offsets",
+      "detail": "Compare local query scores in a 40-residue window with background means; soft-threshold at 0.25.",
+      "methods": [
+        "scoring_system/composition_adjustment/local_composition_bias_correction"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            221,
+            221
+          ],
+          "snippet": "double biasDead = envd(\"SRCH_BIASDEAD\", 0.25);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            231,
+            231
+          ],
+          "snippet": "int lo = std::max(0, i - 20), hi = std::min(L, i + 20);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            234,
+            234
+          ],
+          "snippet": "double d = -sum / (hi - lo);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            235,
+            235
+          ],
+          "snippet": "for (int b = 0; b < 20; b++) d += BG[b] * B62[a][b];"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            236,
+            236
+          ],
+          "snippet": "if (d > biasDead) d -= biasDead; else if (d < -biasDead) d += biasDead; else d = 0;"
+        }
+      ]
+    },
+    {
+      "id": "initial",
+      "title": "Set initial alignment scores",
+      "detail": "Add offsets to BLOSUM62 × 2; affine gaps cost 22 to open and 2 to extend.",
+      "methods": [
+        "scoring_system/substitution_scoring/matrix_with_affine_gaps"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            239,
+            239
+          ],
+          "snippet": "for (int b = 0; b < 20; b++) row[b] = clamp8(SCALE * B62[a][b] + bias);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            55,
+            55
+          ],
+          "snippet": "static const int SCALE = 2;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            480,
+            480
+          ],
+          "snippet": "int go = 22, ge = 2;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            460,
+            460
+          ],
+          "snippet": "e = max(max(hprev - go, e - ge), 0);"
+        }
+      ]
+    },
+    {
+      "id": "words",
+      "title": "Index neighbourhood words",
+      "detail": "Choose k=3–6 and a threshold from hit/table budgets; index query words accepted by profile scores.",
+      "methods": [
+        "index/word_tables/query_word_table",
+        "seeding/inexact_words/neighbourhood_words"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            285,
+            285
+          ],
+          "snippet": "int kmin = 3, kmax = 6;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            328,
+            328
+          ],
+          "snippet": "if (hits <= hitBudget && ent <= entBudget) { Tbest = s; break; }"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            264,
+            264
+          ],
+          "snippet": "for (int a = 0; a < 20; a++) if (r[a] >= need) f(code * 20 + a);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            360,
+            360
+          ],
+          "snippet": "ST.kent[p] = (uint32_t)g;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            492,
+            492
+          ],
+          "snippet": "chooseSeed(S, (double)D.nres, P.hitBudget, P.entBudget, k, T, eh, ee);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            494,
+            494
+          ],
+          "snippet": "SeedTable ST; buildSeedTable(S, k, T, ST);"
+        }
+      ]
+    },
+    {
+      "id": "extend",
+      "title": "Extend seeds without gaps",
+      "detail": "Scan target words on GPU; extend both ways with X-drop 20 and a query-specific score floor of 44.",
+      "methods": [
+        "prefilter/ungapped_filtering/ungapped_extension"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            392,
+            392
+          ],
+          "snippet": "if (ok) { e = koff[code]; eend = koff[code + 1]; curp = p; }"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            403,
+            403
+          ],
+          "snippet": "if (best - s > X) {"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            404,
+            404
+          ],
+          "snippet": "if (st == 1) { st = 2; s = best; d = -1; }"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            407,
+            407
+          ],
+          "snippet": "if (best >= thr[qid]) {"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            500,
+            500
+          ],
+          "snippet": "int thrFloor = (int)envd(\"SRCH_THRFLOOR\", 22) * SCALE;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            503,
+            503
+          ],
+          "snippet": "thr[q] = std::max(thrFloor, (int)ceil(v));"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            866,
+            866
+          ],
+          "snippet": "P.X = (int)envd(\"SRCH_X\", 10) * SCALE;"
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "title": "Retain ranked candidates",
+      "detail": "Keep K=2,000 if Q×D ≤5e13, else 4,000; in later rounds add previous top K by bit score.",
+      "methods": [
+        "prefilter/candidate_selection/ranked_candidate_cutoff"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            869,
+            869
+          ],
+          "snippet": "bool smallDb = cells <= 5e13;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            870,
+            870
+          ],
+          "snippet": "P.kcand = (int)envd(\"SRCH_KCAND\", smallDb ? 2000 : 4000);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            612,
+            612
+          ],
+          "snippet": "[](const Cand& x, const Cand& y) { return x.us > y.us; });"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            613,
+            613
+          ],
+          "snippet": "v.resize(P.kcand);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            942,
+            942
+          ],
+          "snippet": "[&](uint32_t a, uint32_t b) { return pb[a] > pb[b]; });"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            945,
+            945
+          ],
+          "snippet": "if (c.sw > 0 && !std::binary_search(have.begin(), have.end(), c.tid)) v.push_back(c);"
+        }
+      ]
+    },
+    {
+      "id": "full",
+      "title": "Align full matrices",
+      "detail": "GPU Smith–Waterman on ≤3M query×target cells; gap costs 22/2.",
+      "methods": [
+        "gapped_alignment/matrix_dp/full_matrix_dp"
+      ],
+      "condition": "If ≤3M",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            671,
+            671
+          ],
+          "snippet": "int band = 0, dg = 0;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            672,
+            672
+          ],
+          "snippet": "if (!rev && (double)pr.Lq * pr.Lt > bandCells)"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            449,
+            449
+          ],
+          "snippet": "int j0 = 0, j1 = Lt;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            453,
+            453
+          ],
+          "snippet": "int i0 = 0, i1 = Lq;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            461,
+            461
+          ],
+          "snippet": "int h = max(max(hdiag + (int)row[i], e), f);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            687,
+            687
+          ],
+          "snippet": "swKernel<<<(unsigned)((n + 127) / 128), 128>>>"
+        }
+      ]
+    },
+    {
+      "id": "band",
+      "title": "Align within bands",
+      "detail": "GPU Smith–Waterman on >3M cells; radius 400 at seed or prior endpoint.",
+      "methods": [
+        "gapped_alignment/matrix_dp/banded_local_dp"
+      ],
+      "condition": "If >3M",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            656,
+            656
+          ],
+          "snippet": "const double bandCells = envd(\"SRCH_BANDCELLS\", 3e6); const int bandW = (int)envd(\"SRCH_BANDW\", 400);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            672,
+            672
+          ],
+          "snippet": "band = bandW; dg = (cc.sw > 0) ? (cc.te - cc.qe) : cc.diag;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            454,
+            454
+          ],
+          "snippet": "if (band > 0) { i0 = max(0, j - dg - band); i1 = min(Lq, j - dg + band + 1); }"
+        }
+      ]
+    },
+    {
+      "id": "bits",
+      "title": "Correct and retain hit scores",
+      "detail": "Length-correct bit scores with factor 2.5 if Q×D ≤5e13, else 1.5; save first scores at E ≤0.01.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            877,
+            877
+          ],
+          "snippet": "const double lamG = 0.267 / SCALE, lnK = log(0.041);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            878,
+            878
+          ],
+          "snippet": "double lenAlpha = envd(\"SRCH_LENALPHA\", smallDb ? 2.5 : 1.5);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            900,
+            900
+          ],
+          "snippet": "double bits = (lamG * v[i].sw - lnK) / M_LN2;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            901,
+            901
+          ],
+          "snippet": "bits -= lenAlpha * log2(Lt / avgLen);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            954,
+            954
+          ],
+          "snippet": "double bitsMin = log2((double)std::max(1u, S.qLen[q]) * (double)D.nres / PP.eIncl);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            957,
+            957
+          ],
+          "snippet": "if (v[i].sw <= 0 || bitsAll[q][i] < bitsMin) continue;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            961,
+            961
+          ],
+          "snippet": "in.push_back(Incl{tid, round, (float)bitsAll[q][i]});"
+        }
+      ]
+    },
+    {
+      "id": "trace",
+      "title": "Prepare the next search round",
+      "detail": "Trace up to 300 hits at E ≤0.01 in bands starting at radius 48; exclude exact query copies.",
+      "methods": [
+        "search_strategy/pass_structure/iterative_profile_search"
+      ],
+      "condition": "If more rounds",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            873,
+            873
+          ],
+          "snippet": "int defRounds = smallDb ? 4 : 2;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            926,
+            926
+          ],
+          "snippet": "for (int round = 1; round <= rounds; round++) {"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            967,
+            967
+          ],
+          "snippet": "if (round < rounds) {"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            969,
+            969
+          ],
+          "snippet": "buildPSSMs(Q, D, S, S2, cands, bitsAll, PP, avgIncl);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            885,
+            885
+          ],
+          "snippet": "PP.eIncl = envd(\"SRCH_EINCL\", 1e-2); PP.maxSeqs = (int)envd(\"SRCH_MAXSEQS\", 300);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            785,
+            785
+          ],
+          "snippet": "sel.push_back(order[(size_t)x * nsel / PP.maxSeqs]);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            794,
+            794
+          ],
+          "snippet": "if (Lt == L && memcmp(t, qs, L) == 0) continue;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            797,
+            797
+          ],
+          "snippet": "for (int B = 48; ; B *= 4) {"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            801,
+            801
+          ],
+          "snippet": "ok = tracebackAlign(prof, L, t, Lt, c.qe, c.te, c.sw, PP.go, PP.ge, Bc, tb, buf, aln, qsPos);"
+        }
+      ]
+    },
+    {
+      "id": "profile",
+      "title": "Rebuild query profiles",
+      "detail": "Form log-odds from Henikoff weights and pseudocount weight 10; retain bias and unsupported rows.",
+      "methods": [
+        "scoring_system/profile_scoring/position_specific_score_matrix"
+      ],
+      "condition": "If more rounds",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            819,
+            819
+          ],
+          "snippet": "w[s] += 1.0 / (kk * cnt[a]); ncols[s]++;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            828,
+            828
+          ],
+          "snippet": "if (nali <= 1 || wsum <= 0) continue;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            835,
+            835
+          ],
+          "snippet": "int bias = (int)lround(PP.biasKeep * S.bias[g0 + i]);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            838,
+            838
+          ],
+          "snippet": "double Qa = (alpha * f[a] + PP.beta * g) / (alpha + PP.beta);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            839,
+            839
+          ],
+          "snippet": "double sc = log(Qa / BG[a]) / lamU;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            840,
+            840
+          ],
+          "snippet": "row[a] = clamp8((int)lround(SCALE * sc) + bias);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            885,
+            885
+          ],
+          "snippet": "PP.beta = envd(\"SRCH_BETA\", 10.0);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            968,
+            968
+          ],
+          "snippet": "QSet S2 = S; double avgIncl = 0;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            970,
+            970
+          ],
+          "snippet": "S.prof.swap(S2.prof);"
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "title": "Rank and write hits",
+      "detail": "Rank stored or final scores; cap at 4,000/query and stop at a new hit with E >10; write TSV.",
+      "methods": [],
+      "condition": null,
+      "drops": "ranks >4,000; new hits with E >10",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "search.cu",
+          "lines": [
+            982,
+            982
+          ],
+          "snippet": "for (auto& x : in) r.push_back({x.round, (double)x.bits, x.tid});"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            988,
+            988
+          ],
+          "snippet": "r.push_back({rounds + 1, bitsAll[q][i], tid});"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            992,
+            992
+          ],
+          "snippet": "return a.bits > b.bits || (a.bits == b.bits && a.tid < b.tid); });"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            993,
+            993
+          ],
+          "snippet": "if ((int)r.size() > maxHits) r.resize(maxHits);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            1000,
+            1000
+          ],
+          "snippet": "if (x.round > rounds && space * pow(2.0, -x.bits) > evCut) break;"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            1001,
+            1001
+          ],
+          "snippet": "double b = std::min(x.bits, prev - 0.001);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            1003,
+            1003
+          ],
+          "snippet": "double ev = space * pow(2.0, -b);"
+        },
+        {
+          "file": "search.cu",
+          "lines": [
+            1009,
+            1009
+          ],
+          "snippet": "for (int q = 0; q < nq; q++) fwrite(outs[q].data(), 1, outs[q].size(), fo);"
+        }
+      ]
+    }
+  ],
+  "rows": [
+    [
+      "encode"
+    ],
+    [
+      "mask"
+    ],
+    [
+      "bias"
+    ],
+    [
+      "initial"
+    ],
+    [
+      "words"
+    ],
+    [
+      "extend"
+    ],
+    [
+      "select"
+    ],
+    [
+      "full",
+      "band"
+    ],
+    [
+      "bits"
+    ],
+    [
+      "trace"
+    ],
+    [
+      "profile"
+    ],
+    [
+      "report"
+    ]
+  ],
+  "loops": [
+    {
+      "first_row": 4,
+      "last_row": 10,
+      "label": "4 rounds if Q×D ≤5e13; otherwise 2"
+    }
+  ],
+  "bypass": []
+}
