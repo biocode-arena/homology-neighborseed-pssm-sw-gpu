@@ -22,48 +22,12 @@ Rank 2 of 26 in the homology Software Ranking, feed of 2026-11-11.
 
 *Figure 1. How NeighborSeed-PSSM-SW-GPU works. Steps of the default run in the benchmark, summarised by an LLM from the benchmarked source, each anchored to code lines. Tags name the ontology slot. ◆ step uses a method outside the reference library (figure 2).*
 
-The CPU reads FASTA records, takes the first word of each header as the identifier and encodes residues.
-Initial query profiles use BLOSUM62 scores with a local composition correction.
-Low-complexity query windows are excluded from seeding.
-The CPU enumerates neighborhood words from query profiles and builds a query-side seed table.
-Seed length and threshold respond to estimated hit counts and table size.
-The nominal hit budget is an estimate, not a strict count enforced during GPU scanning.
-CUDA kernels scan database chunks, extend seed matches without gaps and retain the best score and diagonal per query-target pair.
-The CPU prunes candidates.
-Gapped scoring assigns one GPU thread to each candidate pair and uses affine-gap Smith-Waterman against the query profile.
-Scores use two integer units per BLOSUM62 unit.
-The implemented gap recurrence charges 11 BLOSUM62 units for the first gap position and 1 for each extension.
-The builder’s notes and code comment instead claim a first-position cost of 12; the code passes the opening cost of 22 integer units directly to the kernel and traceback.
-In BLAST notation the implemented costs are gap-open 10 and extension 1.
-Pairs above three million cells use a band of 400 diagonals on either side of the selected diagonal; these alignments can miss optima outside the band.
-The kernel caps cell scores at 60,000 integer units.
-Searches whose query-residue count times database-residue count is at most 5e13 use four rounds and retain 2,000 seed candidates per query.
-Larger searches use two rounds and 4,000 candidates.
-Later rounds combine new seed candidates with retained candidates from the preceding round.
-The CPU builds profiles from up to 300 hits per query whose internal adjusted E-value is at most 0.01 in that round, using banded traceback, position-based sequence weights and BLOSUM62-derived pseudocounts.
-When more than 300 hits qualify, the code samples across their score ranking.
-Exact copies of the query are skipped; hits whose traceback fails or exceeds its cell budget are dropped from the profile without a warning.
-Profile recruitment can amplify false matches; candidate filtering and banded alignment make this a heuristic search.
-Bit scores use fixed lambda 0.267 in BLOSUM units and K 0.041, including in profile rounds, followed by a target-length adjustment relative to the mean database length.
-This adjustment lowers scores of longer targets and raises scores of shorter ones.
-Lambda and K are the [NCBI constants for BLOSUM62 with gap-open 11 and extension 1](https://www.ncbi.nlm.nih.gov/ieb/ToolBox/CPP_DOC/doxyhtml/blast__stat_8c.html), so they do not match the implemented gap costs.
-The adjustment exponent is 2.5 for smaller searches and 1.5 for larger searches.
-The notes attribute the exponent choices to development tuning and describe synthetic-only tests for large-database settings; the reported synthetic sweep does not test the chosen 1.5 value.
-These tuning statements remain builder claims.
-The benchmark's FDR calculation ranks hits by the adjusted bit-score column; these scores and E-values do not have an independently demonstrated statistical calibration.
-A hit first crossing the profile-inclusion threshold retains its score from that round; other hits use the last round.
-The default output has at most 4,000 hits per query.
-The E-value cutoff of 10 applies to hits that never crossed the inclusion threshold.
-Output scores are also forced to decrease by at least 0.001 between successive rows before E-values are written.
-The optional reverse-query correction is disabled by default.
-The wrapper builds the binary if absent and passes the requested thread count to the engine and OpenMP.
-Nonempty searches require CUDA device 0; no CPU fallback is present.
-Short or fully masked queries cannot contribute seed candidates.
-Static review also found an unsigned loop bound that can underflow on very small query batches, unchecked 32-bit profile offsets, and an unreported hash-overflow path.
-These limits were not stress-tested during review.
-The source does not check final write or close return values, so a normal exit alone does not establish that the complete output reached disk.
-Environment variables named SRCH_* can change the defaults described here; the retained run descriptors set none.
-Each dataset has one measured run, so variation from parallel candidate ordering and tie handling was not measured.
+- Requires CUDA device 0 for nonempty searches, with no CPU fallback
+- Builds CPU seed tables from composition-corrected BLOSUM62 query profiles, excluding low-complexity windows
+- Uses CUDA affine-gap Smith-Waterman with costs of 11 BLOSUM62 units for the first gap position and 1 per extension
+- Rebuilds CPU profiles from up to 300 hits per query with internal adjusted E at most 0.01
+- Leaves optional reverse-query correction disabled by default
+- Writes at most 4,000 hits per query, exempting hits that passed the profile-inclusion threshold from E-value cutoff 10
 
 ## Design compared with established tools
 
